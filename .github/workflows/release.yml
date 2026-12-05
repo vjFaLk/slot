@@ -11,6 +11,7 @@ permissions:
 jobs:
   checked:
     name: tag made by task tag
+    if: github.repository == 'slot-cfw/slot'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
