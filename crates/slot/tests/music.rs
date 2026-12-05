@@ -271,3 +271,19 @@ fn a_shut_lid_with_nothing_playing_still_powers_off() {
     a.tick_ms(a.now() + 10 * 60 * 1000);
     assert!(a.powering_off(), "a quiet shut lid never powered off");
 }
+
+#[test]
+fn the_volume_bar_shows_over_the_music_page() {
+    let (_d, mut a) = on_shelf(&["One.wav"]);
+    open_at(&mut a, QuickRow::Music);
+    press(&mut a, Btn::A);
+    let draws = |a: &App| {
+        let mut out = Vec::new();
+        a.draw(&mut out);
+        out.len()
+    };
+    let plain = draws(&a);
+    a.apply(Action::VolumeUp);
+    a.tick_ms(a.now() + 16);
+    assert!(draws(&a) > plain, "the volume bar never drew");
+}

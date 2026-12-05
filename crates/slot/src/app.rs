@@ -7814,7 +7814,7 @@ impl App {
             }
             Phase::Music => {
                 self.draw_music(out);
-                return;
+                return self.hud.draw(self.canvas(), self.now(), out);
             }
             Phase::About => {
                 slot_ui::draw_menu_ground(self.canvas(), self.menu_ground(), out);
