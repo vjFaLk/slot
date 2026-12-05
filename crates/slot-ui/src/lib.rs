@@ -22,7 +22,9 @@ mod hud;
 mod icon;
 mod keyboard;
 mod link_art;
+mod music_page;
 mod network_menu;
+mod page;
 mod plate;
 mod polaroids;
 mod power_menu;
@@ -55,6 +57,7 @@ pub use backdrop::{
 };
 pub use barcode::{code39, CODE39_NARROW, CODE39_WIDE};
 pub use battery::{draw_gauge, Gauge, BOLT_PX, GAUGE_H, GAUGE_W, WALL};
+pub use bitmaps::ButtonLegend;
 #[cfg(feature = "nds")]
 pub use bitmaps::{
     ds_slot_back, ds_slot_back_light, ds_slot_front, ds_slot_front_light, DS_CART_H, DS_CART_W,
@@ -107,11 +110,13 @@ pub use link_art::{
     ARROW_LEFT_X, ARROW_RIGHT_X, ARROW_W, ARROW_Y, CLICKS_H, CLICKS_W, CLICKS_X, CLICKS_Y, PLUG_H,
     PLUG_TIP_X, PLUG_W, PORT_H, PORT_W, PORT_Y,
 };
+pub use music_page::{Cover, Glyph, MusicPage, MusicTrack};
 pub use network_menu::{
     bars_rect, lock_rect, net_bars_face, net_lock_face, net_row_top, net_window, pair_face,
     pair_text_width, wifi_face, NetFace, NetIcons, NetLine, NetworkList, PairScreen, PairSlot,
     PAIR_QR,
 };
+pub use page::Legend;
 pub use plate::{
     arrows_hint_coloured, arrows_hint_face, arrows_hint_width, cap_width, hint_coloured, hint_face,
     hint_quad, hint_row, hint_width, pad_hint_face, pad_hint_width, tick_cap_face, title_face,

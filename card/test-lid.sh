@@ -7,7 +7,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 
 setup() {
-	rm -rf "$TMP/psy" "$TMP/bin" "$TMP"/*.log "$TMP/closed" "$TMP/slot.state"
+	rm -rf "$TMP/psy" "$TMP/bin" "$TMP"/*.log "$TMP/closed" "$TMP/slot.state" "$TMP/music"
 	mkdir -p "$TMP/psy" "$TMP/bin"
 	for tool in rmmod sync poweroff; do
 		printf '#!/bin/sh\necho "%s $*" >> "%s"\n' "$tool" "$TMP/calls.log" > "$TMP/bin/$tool"
@@ -26,7 +26,7 @@ at() {
 
 tick() {
 	AGS_PSY="$TMP/psy" AGS_SLOT_STATE="$TMP/slot.state" AGS_TRACE="$TMP/trace.log" \
-		AGS_LID_CLOSED="$TMP/closed" AGS_UPTIME="$TMP/uptime" \
+		AGS_LID_CLOSED="$TMP/closed" AGS_UPTIME="$TMP/uptime" AGS_MUSIC_BEAT="$TMP/music" \
 		AGS_RMMOD="$TMP/bin/rmmod" AGS_SYNC="$TMP/bin/sync" AGS_POWEROFF="$TMP/bin/poweroff" \
 		AGS_WIFI_WAIT="${WIFI_WAIT:-5}" sh "$SCRIPT" once
 }
@@ -115,4 +115,27 @@ if sh "$SCRIPT" bogus 2>/dev/null; then
 	fail "an unknown subcommand exited 0"
 fi
 
+setup
+lid 0
+at 100
+tick
+echo 335 > "$TMP/music"
+at 340
+tick
+off && fail "powered off while music was playing with the lid shut"
+at 579
+tick
+off && fail "powered off less than 4 minutes after the music's last beat was believed"
+at 580
+tick
+off || fail "did not power off 4 minutes after the music stopped"
+
+setup
+lid 0
+at 100
+tick
+echo 200 > "$TMP/music"
+at 340
+tick
+off || fail "a stale music beat kept the handheld on"
 echo "lid: all passed"

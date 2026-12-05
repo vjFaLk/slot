@@ -166,7 +166,7 @@ fn parse_release_reads_the_version_url_and_digest() {
     assert_eq!(r.version, "1.11.0");
     assert_eq!(
         r.url,
-        "https://github.com/slot-cfw/slot/releases/download/v1.11.0/slot-v1.11.0-h700.zip"
+        "https://github.com/vjFaLk/slot/releases/download/v1.11.0/slot-v1.11.0-h700.zip"
     );
     assert_eq!(r.size, 6919551);
     assert_eq!(&r.sha256[..2], &[0xe7, 0x8b]);
@@ -717,7 +717,7 @@ fn parse_release_gives_the_ds_plus_its_own_zip() {
     assert_eq!(r.version, "1.11.0");
     assert_eq!(
         r.url,
-        "https://github.com/slot-cfw/slot/releases/download/v1.11.0/slot-v1.11.0-rgdsplus.zip"
+        "https://github.com/vjFaLk/slot/releases/download/v1.11.0/slot-v1.11.0-rgdsplus.zip"
     );
     assert_eq!(r.size, 8000000);
     assert_eq!(&r.sha256[..2], &[0xaa, 0x8b]);
@@ -803,5 +803,73 @@ fn without_a_current_channel_the_stable_one_is_read() {
     assert_eq!(
         parse_release(&json, Device::H700).unwrap().version,
         "1.16.1"
+    );
+}
+
+#[test]
+fn slot_comes_from_the_forks_feed_and_baseos_from_upstreams() {
+    let mut asked = Vec::new();
+    let mut fetch = |url: &str| {
+        asked.push(url.to_string());
+        match url {
+            slot::update::LATEST => Ok(v1_11().into_bytes()),
+            slot::update::BASEOS_LATEST => Ok(both_json().into_bytes()),
+            other => panic!("asked for {other}"),
+        }
+    };
+    let event = check_with(
+        u64::MAX / 2,
+        &mut fetch,
+        Running {
+            slot: "1.10.0",
+            baseos: Some(("rgsp", "1.3.0")),
+        },
+    );
+    let UpdateEvent::Available(offers) = event else {
+        panic!("no offer: {event:?}");
+    };
+    assert!(
+        offers[0].url.starts_with("https://github.com/vjFaLk/slot/"),
+        "{}",
+        offers[0].url
+    );
+    assert!(
+        offers[1]
+            .url
+            .starts_with("https://github.com/pvaibhav/BaseOS/"),
+        "{}",
+        offers[1].url
+    );
+    assert_eq!(asked, [slot::update::LATEST, slot::update::BASEOS_LATEST]);
+}
+
+#[test]
+fn an_unreachable_baseos_feed_never_fails_the_check() {
+    let mut fetch = |url: &str| match url {
+        slot::update::LATEST => Ok(v1_11().into_bytes()),
+        _ => Err(UpdateFail::Offline),
+    };
+    let event = check_with(
+        u64::MAX / 2,
+        &mut fetch,
+        Running {
+            slot: "1.10.0",
+            baseos: Some(("rgsp", "1.3.0")),
+        },
+    );
+    assert_eq!(kinds(event), [Kind::Slot]);
+}
+
+#[test]
+fn a_fork_revision_sorts_after_its_upstream_and_before_the_next() {
+    assert!(newer("1.16.0.1", "1.16.0"));
+    assert!(newer("1.16.0.2", "1.16.0.1"));
+    assert!(newer("1.16.1.1", "1.16.0.2"));
+    assert!(!newer("1.16.0", "1.16.0.1"));
+    let json = format!(r#"{{"stable": {0}, "current": {0}}}"#, entry("v1.16.0.1"));
+    let r = parse_release(&json, Device::H700).unwrap();
+    assert_eq!(
+        r.url,
+        "https://github.com/vjFaLk/slot/releases/download/v1.16.0.1/slot-v1.16.0.1-h700.zip"
     );
 }

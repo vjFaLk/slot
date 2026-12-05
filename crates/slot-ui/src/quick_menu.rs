@@ -103,10 +103,11 @@ pub enum QuickRow {
     RommPairedServer,
     RommDisconnect,
     Overlay,
+    Music,
 }
 
 impl QuickRow {
-    pub const ALL: [QuickRow; 92 + cfg!(feature = "nds") as usize] = [
+    pub const ALL: [QuickRow; 93 + cfg!(feature = "nds") as usize] = [
         QuickRow::Screen,
         QuickRow::DateTime,
         QuickRow::About,
@@ -201,13 +202,15 @@ impl QuickRow {
         QuickRow::RommPairedServer,
         QuickRow::RommDisconnect,
         QuickRow::Overlay,
+        QuickRow::Music,
     ];
 
-    pub const MAIN: [QuickRow; 5] = [
+    pub const MAIN: [QuickRow; 6] = [
         QuickRow::General,
         QuickRow::Controls,
         QuickRow::Screen,
         QuickRow::Network,
+        QuickRow::Music,
         QuickRow::About,
     ];
 
@@ -519,6 +522,7 @@ impl QuickRow {
             QuickRow::Networks => "Network",
             QuickRow::CheckUpdates => "Check for Updates",
             QuickRow::Server => "Gamebit",
+            QuickRow::Music => "Music",
             QuickRow::Nickname => "Nickname",
             QuickRow::Romm => "RomM",
             QuickRow::RommProtocol => "Protocol",
@@ -613,6 +617,7 @@ impl QuickRow {
                 | QuickRow::Networks
                 | QuickRow::CheckUpdates
                 | QuickRow::Server
+                | QuickRow::Music
                 | QuickRow::Romm
                 | QuickRow::Nickname
                 | QuickRow::RommServer

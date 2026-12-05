@@ -189,3 +189,67 @@ fn unpremultiply(rgba: &mut [u8]) {
         }
     }
 }
+
+/// A picture on the card decoded no larger than it need be to fill `w` by `h`: a JPEG is
+/// decoded at a half, a quarter or an eighth of its size where that is still enough, which is
+/// what makes a camera's photos quick to show.
+pub(crate) fn decode_near(path: &Path, w: u32, h: u32) -> Option<(Vec<u8>, u32, u32)> {
+    let bytes = std::fs::read(path).ok()?;
+    match bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        true => decode_jpeg_at(&bytes, Some((w, h))),
+        false => decode_png_bytes(&bytes),
+    }
+}
+
+/// A PNG or a JPEG, told apart by its first bytes rather than its name.
+pub fn decode_bytes(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    match bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        true => decode_jpeg_bytes(bytes),
+        false => decode_png_bytes(bytes),
+    }
+}
+
+/// A JPEG as RGBA, as most wallpapers come. Bounded like a PNG: a picture past 16 million pixels
+/// is refused rather than held.
+fn decode_jpeg_bytes(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    decode_jpeg_at(bytes, None)
+}
+
+fn decode_jpeg_at(bytes: &[u8], near: Option<(u32, u32)>) -> Option<(Vec<u8>, u32, u32)> {
+    let mut dec = jpeg_decoder::Decoder::new(bytes);
+    dec.read_info().ok()?;
+    if let Some((w, h)) = near {
+        let fit = |n: u32| n.clamp(1, u32::from(u16::MAX)) as u16;
+        dec.scale(fit(w), fit(h)).ok()?;
+    }
+    let info = dec.info()?;
+    let (w, h) = (u32::from(info.width), u32::from(info.height));
+    if w == 0 || h == 0 || w as u64 * h as u64 > 16 << 20 {
+        return None;
+    }
+    let px = dec.decode().ok()?;
+    let rgba: Vec<u8> = match info.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => px
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        jpeg_decoder::PixelFormat::L8 => px.iter().flat_map(|&l| [l, l, l, 255]).collect(),
+        jpeg_decoder::PixelFormat::L16 => px
+            .chunks_exact(2)
+            .flat_map(|p| [p[0], p[0], p[0], 255])
+            .collect(),
+        jpeg_decoder::PixelFormat::CMYK32 => px
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let k = 255 - p[3] as u32;
+                let ch = |c: u8| ((255 - c as u32) * k / 255) as u8;
+                [ch(p[0]), ch(p[1]), ch(p[2]), 255]
+            })
+            .collect(),
+    };
+    if rgba.len() == (w * h * 4) as usize {
+        Some((rgba, w, h))
+    } else {
+        None
+    }
+}

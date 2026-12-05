@@ -306,8 +306,9 @@ impl<R: Read> Read for Stoppable<R> {
 }
 
 pub const WIFI_CONF: &str = "Config/wifi.conf";
-pub const LATEST: &str = "https://slot-cfw.fyi/versions.json";
-const RELEASES: &str = "https://github.com/slot-cfw/slot/releases/download";
+pub const LATEST: &str = "https://github.com/vjFaLk/slot/releases/latest/download/versions.json";
+pub const BASEOS_LATEST: &str = "https://slot-cfw.fyi/versions.json";
+const RELEASES: &str = "https://github.com/vjFaLk/slot/releases/download";
 const BASEOS_RELEASES: &str = "https://github.com/pvaibhav/BaseOS/releases/download";
 
 #[derive(Debug, Clone, Copy)]
@@ -374,9 +375,10 @@ pub fn check_with(
         },
         Err(e) => return UpdateEvent::Failed(e),
     };
-    let baseos = running
-        .baseos
-        .and_then(|(target, version)| parse_baseos(&body, target, version));
+    let baseos = running.baseos.and_then(|(target, version)| {
+        let body = String::from_utf8(fetch(BASEOS_LATEST).ok()?).ok()?;
+        parse_baseos(&body, target, version)
+    });
     let offers: Vec<Release> = std::iter::once(slot)
         .chain(baseos)
         .filter(|r| newer(&r.version, &r.running))

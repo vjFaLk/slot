@@ -102,6 +102,34 @@ pub fn fit_even(font: &Font, text: &str, max_w: f32, max_px: f32, min_px: f32) -
     fit(font, text, max_w, 2, min_px, min_px)
 }
 
+/// One line of `text` as written, for where case matters: what someone typed. Shrinks from
+/// `max_px` until it fits `max_w`, down to `min_px`.
+pub fn fit_as_written(font: &Font, text: &str, max_w: f32, max_px: f32, min_px: f32) -> Layout {
+    let mut px = max_px;
+    while px > min_px && line_width(font, text, px, tracking_for(px)) > max_w {
+        px -= 1.0;
+    }
+    Layout {
+        lines: vec![text.to_string()],
+        px,
+        tracking: tracking_for(px),
+    }
+}
+
+/// `text` as written, in lines no wider than `max_w` at `px`: each of its own lines wrapped at
+/// the spaces, a word too long for a line broken across, and a blank line kept.
+pub fn wrap_as_written(font: &Font, text: &str, max_w: f32, px: f32) -> Vec<String> {
+    let tracking = tracking_for(px);
+    let mut lines = Vec::new();
+    for para in text.lines() {
+        match para.trim().is_empty() {
+            true => lines.push(String::new()),
+            false => lines.extend(wrap(font, para, px, tracking, max_w, true)),
+        }
+    }
+    lines
+}
+
 pub fn draw_centred(dst: &mut [u8], dst_w: u32, dst_h: u32, layout: &Layout, colour: [u8; 3]) {
     for (i, a) in coverage(dst_w, dst_h, layout).into_iter().enumerate() {
         if a > 0 {

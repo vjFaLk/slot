@@ -65,6 +65,7 @@ pub struct Frontend {
     clocks: Clocks,
     box_art: BoxArtSync,
     about: AboutFace,
+    music: MusicFace,
     update_text: UpdateText,
     fetch_sync: FetchSync,
     studio_sync: StudioSync,
@@ -507,6 +508,12 @@ struct UpdateText {
 }
 
 #[derive(Default)]
+struct MusicFace {
+    tex: Option<TexId>,
+    shown: Option<(slot_ui::MusicPage, u32, u32)>,
+}
+
+#[derive(Default)]
 struct AboutFace {
     tex: Option<TexId>,
     battery: Option<u8>,
@@ -643,6 +650,7 @@ impl Frontend {
             clocks: Clocks::default(),
             box_art: BoxArtSync::default(),
             about: AboutFace::default(),
+            music: MusicFace::default(),
             update_text: UpdateText::default(),
             fetch_sync: FetchSync::new(),
             studio_sync: StudioSync::new(),
@@ -1255,6 +1263,7 @@ impl Frontend {
         sync_box_art(self.session.app_mut(), compositor, &mut self.box_art);
         sync_binding_faces(self.session.app_mut(), compositor);
         sync_about(self.session.app_mut(), compositor, &mut self.about);
+        sync_music(self.session.app_mut(), compositor, &mut self.music);
         sync_update(self.session.app_mut(), compositor, &mut self.update_text);
         sync_fetch_art(self.session.app_mut(), compositor, &mut self.fetch_sync);
         sync_studio(self.session.app_mut(), compositor, &mut self.studio_sync);
@@ -2667,6 +2676,23 @@ fn sync_update(app: &mut App, compositor: &mut Compositor, state: &mut UpdateTex
         faces.push((upload(compositor, &mut state.detail, detail), dw, dh));
     }
     app.set_update_faces(faces);
+}
+
+fn sync_music(app: &mut App, compositor: &mut Compositor, state: &mut MusicFace) {
+    let Some(page) = app.music_page() else {
+        state.shown = None;
+        return;
+    };
+    let canvas = app.canvas();
+    let (w, h) = (canvas.w as u32, canvas.h as u32);
+    if state.tex.is_some() && state.shown.as_ref() == Some(&(page.clone(), w, h)) {
+        return;
+    }
+    let face = page.screen(w, h);
+    let (fw, fh) = (face.w, face.h);
+    let id = upload(compositor, &mut state.tex, face);
+    state.shown = Some((page, w, h));
+    app.set_music_face(id, fw, fh);
 }
 
 fn sync_about(app: &mut App, compositor: &mut Compositor, state: &mut AboutFace) {

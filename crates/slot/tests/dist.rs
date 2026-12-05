@@ -38,6 +38,7 @@ fn a_fresh_card_only_gets_folders_people_fill() {
         "Games/GBA",
         "Labels/GBA",
         "Saves/GBA",
+        "Music",
         "Overlays",
         "Wallpapers",
     ] {

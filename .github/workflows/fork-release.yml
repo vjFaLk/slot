@@ -1,0 +1,68 @@
+name: fork release
+
+# This fork's own releases: vjFaLk/slot carries a music player on top of slot-cfw/slot.
+# A tag is the upstream version plus a fork revision, eg v1.16.0.1, and the device's
+# updater reads releases/latest/download/versions.json from this repository.
+
+on:
+  push:
+    tags: ['v*.*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: card tree
+    runs-on: ubuntu-24.04-arm
+    container: rust:1-bullseye
+    env:
+      SLOT_VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install zip, cmake, jq, gh, Task and Bun
+        run: |
+          set -eu
+          sed -i '/bullseye-security/d' /etc/apt/sources.list
+          apt-get -o Acquire::Check-Valid-Until=false update
+          apt-get install -y --no-install-recommends zip unzip cmake jq
+          curl -fsSL https://taskfile.dev/install.sh | sh -s -- -b /usr/local/bin
+          curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v1.2.6"
+          gh_version=2.63.2
+          curl -fsSL "https://github.com/cli/cli/releases/download/v${gh_version}/gh_${gh_version}_linux_arm64.tar.gz" \
+            | tar -xz -C /usr/local --strip-components=1
+
+      - name: Build the tree
+        run: task dist:device OUT="slot-${GITHUB_REF_NAME}"
+
+      - name: Check what is about to ship
+        run: |
+          set -eu
+          out="slot-${GITHUB_REF_NAME}"
+          test -x "$out/System/slot"
+          for f in slot mgba_libretro.so gpsp_libretro.so gambatte_libretro.so; do
+            file "$out/System/$f" | grep -q aarch64
+          done
+
+      - name: Package and describe
+        run: |
+          set -eu
+          out="slot-${GITHUB_REF_NAME}"
+          zip="$out-h700.zip"
+          zip -qry "$zip" "$out"
+          entry=$(jq -n --arg v "${GITHUB_REF_NAME#v}" --arg t "$GITHUB_REF_NAME" --arg z "$zip" \
+            --argjson size "$(stat -c %s "$zip")" --arg sha "$(sha256sum "$zip" | cut -d' ' -f1)" \
+            '{version: $v, tag: $t, zip: $z, size: $size, sha256: $sha}')
+          jq -n --argjson e "$entry" '{stable: $e, current: $e}' > versions.json
+          cat versions.json
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          gh release create "$GITHUB_REF_NAME" "slot-${GITHUB_REF_NAME}-h700.zip" versions.json \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --latest \
+            --notes "slot ${GITHUB_REF_NAME} with the music player. Unzip onto the card to install, or use Check for Updates on a device already running this fork."

@@ -29,6 +29,7 @@ fn android_shows_general_controls_tools_and_about() {
             QuickRow::General,
             QuickRow::Controls,
             QuickRow::Network,
+            QuickRow::Music,
             QuickRow::About
         ]
     );

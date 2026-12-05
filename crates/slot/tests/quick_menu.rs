@@ -243,6 +243,7 @@ fn up_and_down_move_the_bar_and_wrap_at_the_ends() {
         QuickRow::Controls,
         QuickRow::Screen,
         QuickRow::Network,
+        QuickRow::Music,
         QuickRow::About,
         QuickRow::General,
     ]
@@ -365,10 +366,11 @@ fn select_start_on_about_still_restarts() {
 }
 
 #[test]
-fn tools_sits_between_screen_and_about() {
+fn tools_sits_after_screen_with_music_before_about() {
     let at = |row| QuickRow::MAIN.iter().position(|r| *r == row);
     assert_eq!(at(QuickRow::Network), at(QuickRow::Screen).map(|i| i + 1));
-    assert_eq!(at(QuickRow::About), at(QuickRow::Network).map(|i| i + 1));
+    assert_eq!(at(QuickRow::Music), at(QuickRow::Network).map(|i| i + 1));
+    assert_eq!(at(QuickRow::About), at(QuickRow::Music).map(|i| i + 1));
     assert_eq!(QuickRow::Network.label(), "Tools");
     assert_eq!(QuickRow::General.label(), "General");
     assert_eq!(QuickRow::WIFI, [QuickRow::WifiPower, QuickRow::Networks]);

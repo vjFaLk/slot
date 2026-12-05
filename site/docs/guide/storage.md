@@ -15,6 +15,7 @@ If you use two cards, all of this is on the one in `SD2`.
 | `Screenshots/`                          | Your screenshots                    |
 | `BIOS/`                                 | Optional BIOS files                 |
 | `Wallpapers/`                           | Your wallpapers                     |
+| `Music/`                                | Your music, for Tools → Music       |
 | `Bezels/GBA`, `Bezels/GB`, `Bezels/GBC` | Your bezels                         |
 | `Overlays/GBA`, `Overlays/GB`, `Overlays/GBC` | Your overlays                 |
 | `Config/`                               | Your settings                       |

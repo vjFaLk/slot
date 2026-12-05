@@ -5,6 +5,8 @@ SD="${SLOT_ROOT:-/mnt/sdcard}"
 PSY="${AGS_PSY:-/sys/class/power_supply/axp2202-battery}"
 TRACE="${AGS_TRACE:-$SD/Logs/ags-shutdown-trace.log}"
 CLOSED="${AGS_LID_CLOSED:-/run/slot-lid.closed}"
+MUSIC="${AGS_MUSIC_BEAT:-/run/slot-music.playing}"
+MUSIC_FRESH="${AGS_MUSIC_FRESH:-30}"
 UPTIME="${AGS_UPTIME:-/proc/uptime}"
 INTERVAL="${AGS_LID_INTERVAL:-5}"
 GRACE="${AGS_LID_GRACE:-60}"
@@ -17,6 +19,15 @@ WIFI_WAIT="${AGS_WIFI_WAIT:-5}"
 now() {
 	read -r up _ < "$UPTIME" 2>/dev/null || up=0
 	echo "${up%%.*}"
+}
+
+music_playing() {
+	beat="$(cat "$MUSIC" 2>/dev/null)"
+	case "$beat" in
+	"" | *[!0-9]*) return 1 ;;
+	esac
+	age=$(($1 - beat))
+	[ "$age" -ge 0 ] && [ "$age" -lt "$MUSIC_FRESH" ]
 }
 
 unload_wifi() {
@@ -42,6 +53,10 @@ check() {
 		return 1
 	fi
 	t="$(now)"
+	if music_playing "$t"; then
+		echo "$t" > "$CLOSED"
+		return 1
+	fi
 	if [ ! -s "$CLOSED" ]; then
 		echo "$t" > "$CLOSED"
 		return 1

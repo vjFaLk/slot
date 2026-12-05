@@ -23,6 +23,7 @@ pub const DIRS: &[&str] = &[
     "Labels/GBC",
     #[cfg(feature = "nds")]
     "Labels/NDS",
+    "Music",
     "Overlays",
     #[cfg(feature = "nds")]
     "Overlays/NDS",

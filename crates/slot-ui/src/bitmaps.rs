@@ -403,8 +403,8 @@ pub fn shell_asset(mould: Mould, clear: bool) -> &'static [u8] {
 }
 
 /// Footer buttons. Each file is already the footer height.
-#[derive(Copy, Clone)]
-pub(crate) enum ButtonLegend {
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum ButtonLegend {
     A,
     B,
     Left,

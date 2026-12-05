@@ -435,6 +435,61 @@ pub enum BottomSource {
     Black,
 }
 
+const MUSIC_BEAT_MS: Millis = 5_000;
+
+/// A row of the music's first list: every song, a folder of them, or the ones loose in `Music`.
+struct MusicAlbum {
+    name: String,
+    tracks: Vec<PathBuf>,
+    /// Every song on the card, which a playing track is not marked as being in.
+    all: bool,
+}
+
+/// The card's music as albums: all of it first, then each folder with songs right in it by
+/// name, then the songs in no folder.
+fn music_albums(root: &Path) -> Vec<MusicAlbum> {
+    let dir = root.join(crate::music::DIR);
+    let all = crate::music::tracks(&dir);
+    let mut folders: Vec<MusicAlbum> = Vec::new();
+    let mut loose = Vec::new();
+    for track in &all {
+        let parent = track.parent().unwrap_or(&dir);
+        if parent == dir {
+            loose.push(track.clone());
+            continue;
+        }
+        let name = crate::music::album(root, track);
+        match folders
+            .iter_mut()
+            .find(|a| a.tracks[0].parent() == Some(parent))
+        {
+            Some(album) => album.tracks.push(track.clone()),
+            None => folders.push(MusicAlbum {
+                name,
+                tracks: vec![track.clone()],
+                all: false,
+            }),
+        }
+    }
+    folders.sort_by_key(|a| a.name.to_lowercase());
+    let mut albums = vec![MusicAlbum {
+        name: "All Songs".into(),
+        tracks: all,
+        all: true,
+    }];
+    if !folders.is_empty() {
+        albums.extend(folders);
+        if !loose.is_empty() {
+            albums.push(MusicAlbum {
+                name: "Singles".into(),
+                tracks: loose,
+                all: false,
+            });
+        }
+    }
+    albums
+}
+
 #[derive(Debug)]
 pub enum Phase {
     SetClock {
@@ -481,6 +536,7 @@ pub enum Phase {
     Unwrap {
         stem: String,
     },
+    Music,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -949,6 +1005,14 @@ pub struct App {
     delete_shot_text: Option<[(TexId, u32, u32); 2]>,
     has_guide: bool,
     guide: Option<(Guide, PathBuf)>,
+    music: Option<crate::music::Music>,
+    music_albums: Vec<MusicAlbum>,
+    music_album: Option<usize>,
+    music_album_cursor: usize,
+    music_cursor: usize,
+    music_shuffle: bool,
+    music_beat_at: Millis,
+    music_face: Option<(TexId, u32, u32)>,
     guide_hint_faces: Vec<TexId>,
     guide_help_face: Option<((TexId, u32, u32), TexId)>,
     listening: bool,
@@ -1174,6 +1238,14 @@ impl App {
             shot_hint_faces: Vec::new(),
             has_guide: false,
             guide: None,
+            music: None,
+            music_albums: Vec::new(),
+            music_album: None,
+            music_album_cursor: 0,
+            music_cursor: 0,
+            music_shuffle: false,
+            music_beat_at: 0,
+            music_face: None,
             guide_hint_faces: Vec::new(),
             guide_help_face: None,
             shot_opens: 0,
@@ -1607,6 +1679,7 @@ impl App {
         }
         match self.phase {
             Phase::SetClock { .. } => true,
+            Phase::Music => vertical,
             Phase::QuickMenu { .. } => vertical,
             Phase::Shelf => vertical && self.core_picker.is_none(),
             Phase::Polaroids { .. } if self.guide.is_some() => true,
@@ -2893,6 +2966,7 @@ impl App {
             | QuickRow::Networks
             | QuickRow::CheckUpdates
             | QuickRow::Server
+            | QuickRow::Music
             | QuickRow::About
             | QuickRow::Screen
             | QuickRow::Wallpaper
@@ -5689,6 +5763,7 @@ impl App {
                 }
                 _ => {}
             },
+            Phase::Music => self.music_input(action),
             Phase::About if action == Action::GbaDown(Btn::B) || action == Action::QuickMenu => {
                 self.phase = Phase::QuickMenu {
                     row: QuickRow::About,
@@ -5965,6 +6040,7 @@ impl App {
             QuickRow::FetchBoxArt => self.open_fetch_box_art(),
             QuickRow::CheckUpdates => self.open_check_for_updates(),
             QuickRow::Server => self.open_server(),
+            QuickRow::Music => self.open_music(),
             QuickRow::WifiPower => self.set_wifi_off(!self.state.wifi_off),
             QuickRow::Networks => self.open_networks(),
             QuickRow::RommProtocol | QuickRow::RommSelfSigned => self.change_setting(row, true),
@@ -6264,6 +6340,7 @@ impl App {
             | QuickRow::RommPairedServer
             | QuickRow::RommDisconnect
             | QuickRow::Nickname
+            | QuickRow::Music
             | QuickRow::Server => return,
             #[cfg(feature = "nds")]
             QuickRow::FetchBoxArt => return,
@@ -6846,6 +6923,7 @@ impl App {
 
     fn timers(&mut self) {
         self.step_server();
+        self.tend_music();
         self.take_art_events();
         self.take_romm_events();
         self.romm_tick(self.now());
@@ -7733,6 +7811,10 @@ impl App {
                     let lift = lift_of(picker.openness(self.now()));
                     slot_ui::draw_plugged_slot(self.canvas(), self.plugged_face, lift, out);
                 }
+            }
+            Phase::Music => {
+                self.draw_music(out);
+                return;
             }
             Phase::About => {
                 slot_ui::draw_menu_ground(self.canvas(), self.menu_ground(), out);
@@ -12585,6 +12667,296 @@ impl App {
 
     fn server_allowed(&self) -> bool {
         self.root.is_some() && self.seated_cart().is_none() && !self.link_active()
+    }
+
+    fn open_music(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return self.refuse();
+        };
+        self.music_albums = music_albums(&root);
+        let playing = self.music_playing();
+        let in_album = playing.as_ref().and_then(|p| {
+            self.music_albums
+                .iter()
+                .position(|a| !a.all && a.tracks.contains(p))
+        });
+        self.music_album_cursor = in_album.unwrap_or(0);
+        self.music_album = None;
+        self.music_cursor = 0;
+        if self.music_albums.len() == 1 {
+            self.open_music_album(0);
+        }
+        self.phase = Phase::Music;
+    }
+
+    fn music_playing(&self) -> Option<PathBuf> {
+        self.music
+            .as_ref()
+            .and_then(|m| m.view().playing().map(Path::to_path_buf))
+    }
+
+    fn open_music_album(&mut self, at: usize) {
+        let playing = self.music_playing();
+        self.music_album = Some(at);
+        self.music_cursor = playing
+            .and_then(|p| self.music_albums[at].tracks.iter().position(|t| *t == p))
+            .unwrap_or(0);
+    }
+
+    fn music_tracks(&self) -> &[PathBuf] {
+        match self.music_album.and_then(|at| self.music_albums.get(at)) {
+            Some(album) => &album.tracks,
+            None => &[],
+        }
+    }
+
+    fn music_input(&mut self, action: Action) {
+        let pressed = match action {
+            Action::QuickMenu => {
+                self.phase = Phase::QuickMenu {
+                    row: QuickRow::Music,
+                };
+                return;
+            }
+            Action::GbaDown(b) => b,
+            _ => return,
+        };
+        match pressed {
+            Btn::X => {
+                if let Some(m) = &self.music {
+                    m.toggle();
+                }
+            }
+            Btn::L1 | Btn::R1 => {
+                if let Some(m) = &self.music {
+                    m.skip(if pressed == Btn::L1 { -1 } else { 1 });
+                }
+            }
+            Btn::Y => {
+                if let Some(m) = &self.music {
+                    m.stop();
+                }
+            }
+            Btn::Select => {
+                self.music_shuffle = !self.music_shuffle;
+                if let Some(m) = &self.music {
+                    m.set_shuffle(self.music_shuffle);
+                }
+            }
+            _ => match self.music_album {
+                None => self.music_albums_input(pressed),
+                Some(_) => self.music_tracks_input(pressed),
+            },
+        }
+    }
+
+    fn music_albums_input(&mut self, pressed: Btn) {
+        let n = self.music_albums.len().max(1);
+        match pressed {
+            Btn::B => {
+                self.phase = Phase::QuickMenu {
+                    row: QuickRow::Music,
+                }
+            }
+            Btn::Up => self.music_album_cursor = (self.music_album_cursor + n - 1) % n,
+            Btn::Down => self.music_album_cursor = (self.music_album_cursor + 1) % n,
+            Btn::A if self.music_album_cursor < self.music_albums.len() => {
+                self.open_music_album(self.music_album_cursor)
+            }
+            _ => {}
+        }
+    }
+
+    fn music_tracks_input(&mut self, pressed: Btn) {
+        let n = self.music_tracks().len().max(1);
+        match pressed {
+            Btn::B if self.music_albums.len() == 1 => {
+                self.phase = Phase::QuickMenu {
+                    row: QuickRow::Music,
+                }
+            }
+            Btn::B => self.music_album = None,
+            Btn::Up => self.music_cursor = (self.music_cursor + n - 1) % n,
+            Btn::Down => self.music_cursor = (self.music_cursor + 1) % n,
+            Btn::A if !self.music_tracks().is_empty() => {
+                let now = self.music_playing();
+                let tracks = self.music_tracks().to_vec();
+                let chosen = tracks.get(self.music_cursor);
+                match (&self.music, chosen == now.as_ref()) {
+                    (Some(m), true) => m.toggle(),
+                    _ => {
+                        let shuffle = self.music_shuffle;
+                        let m = self.music.get_or_insert_with(crate::music::Music::spawn);
+                        m.set_shuffle(shuffle);
+                        m.play(tracks, self.music_cursor);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tend_music(&mut self) {
+        let volume = self.applied_volume();
+        if let Some(music) = &self.music {
+            music.set_volume(volume);
+            music.set_held(matches!(
+                self.phase,
+                Phase::Playing { .. }
+                    | Phase::Inserting { .. }
+                    | Phase::Ejecting { .. }
+                    | Phase::Polaroids { .. }
+                    | Phase::Doze { cart: Some(_) }
+            ));
+        }
+        if self.music_through_lid() {
+            self.dozed_at = self.now();
+            if self.now() >= self.music_beat_at {
+                self.music_beat_at = self.now() + MUSIC_BEAT_MS;
+                crate::music::beat();
+            }
+        }
+    }
+
+    pub fn music_through_lid(&self) -> bool {
+        matches!(self.phase, Phase::Doze { cart: None })
+            && self
+                .music
+                .as_ref()
+                .is_some_and(crate::music::Music::is_playing)
+    }
+
+    pub fn music_page(&self) -> Option<slot_ui::MusicPage> {
+        if !matches!(self.phase, Phase::Music) {
+            return None;
+        }
+        let root = self.root.as_ref()?;
+        let view = self
+            .music
+            .as_ref()
+            .map(crate::music::Music::view)
+            .unwrap_or_default();
+        let playing = view.playing().map(Path::to_path_buf);
+        let empty = self.music_albums.iter().all(|a| a.tracks.is_empty());
+        let status = match (&view.error, empty) {
+            (Some(e), _) => e.clone(),
+            (None, true) => format!("Put music in {}", crate::music::DIR),
+            (None, false) => String::new(),
+        };
+        let title = match view.title.is_empty() {
+            true => playing
+                .as_deref()
+                .map(crate::music::name)
+                .unwrap_or_default(),
+            false => view.title.clone(),
+        };
+        let count = |n: usize| match n {
+            1 => "1 song".to_string(),
+            n => format!("{n} songs"),
+        };
+        let album = self.music_album.and_then(|at| self.music_albums.get(at));
+        let (heading, rows, now, cursor, meta) = match album {
+            Some(album) => (
+                album.name.clone(),
+                album
+                    .tracks
+                    .iter()
+                    .map(|t| slot_ui::MusicTrack {
+                        name: crate::music::name(t),
+                        album: match album.all {
+                            true => crate::music::album(root, t),
+                            false => String::new(),
+                        },
+                    })
+                    .collect::<Vec<_>>(),
+                playing
+                    .as_ref()
+                    .and_then(|p| album.tracks.iter().position(|t| t == p)),
+                self.music_cursor.min(album.tracks.len().saturating_sub(1)),
+                String::new(),
+            ),
+            None => (
+                "Albums".to_string(),
+                self.music_albums
+                    .iter()
+                    .map(|a| slot_ui::MusicTrack {
+                        name: a.name.clone(),
+                        album: count(a.tracks.len()),
+                    })
+                    .collect(),
+                playing.as_ref().and_then(|p| {
+                    self.music_albums
+                        .iter()
+                        .position(|a| !a.all && a.tracks.contains(p))
+                }),
+                self.music_album_cursor,
+                match self.music_albums.len().saturating_sub(1) {
+                    1 => "1 album".to_string(),
+                    n => format!("{n} albums"),
+                },
+            ),
+        };
+        Some(slot_ui::MusicPage {
+            title,
+            artist: view.artist,
+            cover: view.cover,
+            secs: view.secs,
+            total: view.total,
+            loaded: playing.is_some(),
+            paused: view.paused,
+            heading,
+            tracks: rows,
+            now,
+            cursor,
+            status,
+            meta,
+            legends: vec![
+                slot_ui::Legend::new(slot_ui::ButtonLegend::L1, "Previous"),
+                slot_ui::Legend::new(slot_ui::ButtonLegend::R1, "Next"),
+                slot_ui::Legend::new(
+                    slot_ui::ButtonLegend::Select,
+                    if self.music_shuffle {
+                        "Shuffle On"
+                    } else {
+                        "Shuffle Off"
+                    },
+                ),
+                slot_ui::Legend::new(
+                    slot_ui::ButtonLegend::A,
+                    if album.is_some() { "Play" } else { "Open" },
+                ),
+                slot_ui::Legend::new(
+                    slot_ui::ButtonLegend::X,
+                    if view.paused { "Resume" } else { "Pause" },
+                ),
+                slot_ui::Legend::new(slot_ui::ButtonLegend::Y, "Stop"),
+            ],
+        })
+    }
+
+    pub fn set_music_face(&mut self, face: TexId, w: u32, h: u32) {
+        self.music_face = Some((face, w, h));
+    }
+
+    fn draw_music(&self, out: &mut Vec<Draw>) {
+        let canvas = self.canvas();
+        out.push(Draw::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: canvas.w,
+            h: canvas.h,
+            colour: [0.0, 0.0, 0.0, 1.0],
+        });
+        if let Some((tex, _, _)) = self.music_face {
+            out.push(Draw::Tex {
+                x: 0.0,
+                y: 0.0,
+                w: canvas.w,
+                h: canvas.h,
+                tex,
+                alpha: 1.0,
+            });
+        }
     }
 
     fn open_server(&mut self) {
